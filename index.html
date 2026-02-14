@@ -1,0 +1,2072 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>King of Fighting</title>
+    <link
+      href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+
+      body {
+        background: #0a0a0a;
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        min-height: 100vh;
+        font-family: "Press Start 2P", cursive;
+        overflow: hidden;
+      }
+
+      .game-container {
+        position: relative;
+        border: 4px solid #ffd700;
+        box-shadow:
+          0 0 30px rgba(255, 215, 0, 0.3),
+          inset 0 0 60px rgba(0, 0, 0, 0.5);
+        border-radius: 4px;
+      }
+
+      canvas {
+        display: block;
+        background: #1a0a0a;
+      }
+
+      .controls-info {
+        position: absolute;
+        bottom: -80px;
+        left: 50%;
+        transform: translateX(-50%);
+        color: #888;
+        font-size: 8px;
+        text-align: center;
+        line-height: 1.8;
+        white-space: nowrap;
+      }
+
+      .controls-info span {
+        color: #ffd700;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="game-container">
+      <canvas id="gameCanvas" width="1024" height="576"></canvas>
+      <div class="controls-info">
+        <span>W/A/S/D</span> or <span>ARROWS</span> - Move | <span>J</span> -
+        Punch | <span>K</span> - Kick | <span>L</span> - Special |
+        <span>SPACE</span> - Block
+      </div>
+    </div>
+
+    <script>
+      const canvas = document.getElementById("gameCanvas");
+      const ctx = canvas.getContext("2d");
+
+      // Game Constants
+      const CANVAS_WIDTH = 1024;
+      const CANVAS_HEIGHT = 576;
+      const GROUND_Y = 480;
+      const GRAVITY = 0.8;
+      
+      // Fighter Constants
+      const FIGHTER_WIDTH = 80;
+      const FIGHTER_HEIGHT = 180;
+      const FIGHTER_SPEED = 6;
+      const JUMP_VELOCITY = -18;
+      const MAX_HEALTH = 100;
+      
+      // Combat Constants
+      const PUNCH_DAMAGE = 5;
+      const KICK_DAMAGE = 8;
+      const SPECIAL_DAMAGE = 15;
+      const BLOCK_REDUCTION = 0.3;
+      const HIT_STUN_DURATION = 15;
+      
+      // Cooldown Constants
+      const PUNCH_COOLDOWN = 20;
+      const KICK_COOLDOWN = 30;
+      const SPECIAL_COOLDOWN = 120;
+      
+      // Attack Range Constants
+      const PUNCH_RANGE = 120;
+      const KICK_RANGE = 120;
+      const SPECIAL_RANGE = 150;
+      const MOVEMENT_RANGE_FAR = 150;
+      const MOVEMENT_RANGE_CLOSE = 80;
+      const MOVEMENT_RANGE_MEDIUM = 120;
+      
+      // Visual Constants
+      const SCREEN_SHAKE_INTENSITY = 5;
+      const PARTICLE_COUNT = 10;
+      const MAX_PARTICLES = 100;
+      const MAX_SPARKS = 50;
+
+      // Game States
+      const STATES = {
+        TITLE: 0,
+        FIGHTING: 1,
+        ROUND_END: 2,
+        GAME_OVER: 3,
+      };
+
+      // Game Variables
+      let gameState = STATES.TITLE;
+      let roundNumber = 1;
+      let timer = 60;
+      let timerInterval = null;
+      let roundWinner = null;
+      let playerWins = 0;
+      let aiWins = 0;
+      let screenShake = 0;
+      let particles = [];
+      let sparks = [];
+      
+      // Simulation Mode Variables
+      let simulationMode = false;
+      let simulationSpeed = 1;
+      let autoRestart = true;
+      let simulationStats = {
+        totalMatches: 0,
+        aiWins: 0,
+        playerWins: 0,
+        startTime: Date.now()
+      };
+      
+      // Particle pool for memory optimization
+      const particlePool = [];
+      const sparkPool = [];
+      
+      // Enhanced AI Memory System with Personality Types
+      const aiMemory = {
+        // Player pattern tracking
+        playerPatterns: {
+          attackFrequency: { punch: 0, kick: 0, special: 0 },
+          movementTendencies: { aggressive: 0, defensive: 0, balanced: 0 },
+          blockingHabits: { early: 0, late: 0, reactive: 0 },
+          comboPreferences: { starter: [], followUp: [], finisher: [] },
+          rangePreference: { close: 0, medium: 0, far: 0 },
+          reactionTime: [],
+          dodgeTiming: [],
+          counterAttackPatterns: []
+        },
+
+        // AI Personality System
+        personality: {
+          type: "balanced", // aggressive, defensive, evasive, balanced, adaptive
+          aggressiveness: 0.5,
+          defensiveness: 0.3,
+          evasiveness: 0.2,
+          adaptability: 0.1,
+          comboTendency: 0.3,
+          predictionAccuracy: 0.1,
+          riskTolerance: 0.5,
+          patience: 0.5,
+          counterAttackSkill: 0.2,
+          efficiency: 0.1
+        },
+
+        // Strategic Learning
+        strategy: {
+          preferredCombos: [],
+          effectiveRanges: [],
+          successfulCounters: [],
+          failedAttempts: [],
+          optimalTiming: [],
+          damageEfficiency: { punch: 1.0, kick: 1.2, special: 1.5 },
+          staminaManagement: 0.5,
+          pressurePoints: [],
+          weaknessExploitation: []
+        },
+
+        // Learning data
+        learningData: {
+          roundsPlayed: 0,
+          wins: 0,
+          losses: 0,
+          totalDamageDealt: 0,
+          totalDamageTaken: 0,
+          successfulAttacks: 0,
+          blockedAttacks: 0,
+          dodgedAttacks: 0,
+          counterHits: 0,
+          comboEfficiency: 0,
+          averageComboLength: 0,
+          adaptationSpeed: 0.02,
+          personalityEvolution: [],
+          jumpCounter: 0,
+          blockCounter: 0,
+          kickCounter: 0,
+          punchCounter: 0,
+          specialCounter: 0
+        },
+
+        // Update player patterns
+        updatePlayerPattern(action, context) {
+          const patterns = this.playerPatterns;
+          
+          switch(action) {
+            case 'punch':
+              patterns.attackFrequency.punch++;
+              this.analyzeRange(context.distance);
+              break;
+            case 'kick':
+              patterns.attackFrequency.kick++;
+              this.analyzeRange(context.distance);
+              break;
+            case 'special':
+              patterns.attackFrequency.special++;
+              this.analyzeRange(context.distance);
+              break;
+            case 'block':
+              patterns.blockingHabits.reactive++;
+              break;
+            case 'jump':
+              patterns.movementTendencies.aggressive += 0.1;
+              break;
+            case 'combo':
+              if (context.comboLength) {
+                patterns.comboPreferences.starter.push(context.starter);
+                patterns.comboPreferences.followUp.push(context.followUp);
+              }
+              break;
+            case 'dodge':
+              patterns.dodgeTiming.push(context.timing);
+              break;
+          }
+          
+          this.updatePersonality();
+        },
+
+        // Analyze optimal range for attacks
+        analyzeRange(distance) {
+          if (distance < MOVEMENT_RANGE_CLOSE) {
+            this.playerPatterns.rangePreference.close++;
+          } else if (distance < MOVEMENT_RANGE_MEDIUM) {
+            this.playerPatterns.rangePreference.medium++;
+          } else {
+            this.playerPatterns.rangePreference.far++;
+          }
+        },
+
+        // Dynamic personality adaptation
+        updatePersonality() {
+          const patterns = this.playerPatterns;
+          const total = patterns.attackFrequency.punch + patterns.attackFrequency.kick + patterns.attackFrequency.special;
+          
+          if (total > 0) {
+            // Analyze player aggression level
+            const aggression = (patterns.attackFrequency.punch + patterns.attackFrequency.kick) / total;
+            
+            // Adapt AI personality based on player style
+            if (aggression > 0.7) {
+              // Player is aggressive - AI becomes more defensive and evasive
+              this.personality.defensiveness = Math.min(0.8, this.personality.defensiveness + 0.05);
+              this.personality.evasiveness = Math.min(0.7, this.personality.evasiveness + 0.03);
+              this.personality.type = "defensive";
+            } else if (aggression < 0.3) {
+              // Player is defensive - AI becomes more aggressive
+              this.personality.aggressiveness = Math.min(0.9, this.personality.aggressiveness + 0.05);
+              this.personality.type = "aggressive";
+            } else {
+              // Balanced player - AI adapts strategically
+              this.personality.type = "adaptive";
+              this.personality.adaptability = Math.min(0.8, this.personality.adaptability + 0.02);
+            }
+          }
+          
+          // Learn from combat efficiency
+          const efficiency = this.learningData.successfulAttacks / Math.max(1, this.learningData.successfulAttacks + this.learningData.blockedAttacks);
+          this.personality.efficiency = Math.min(1.0, efficiency);
+        },
+
+        // Learn optimal strategies
+        learnStrategy(action, result, context) {
+          const strategy = this.strategy;
+          
+          if (result === 'success') {
+            strategy.successfulCounters.push({
+              action: action,
+              context: context,
+              damage: context.damage || 0,
+              efficiency: context.efficiency || 1.0
+            });
+            
+            // Update damage efficiency
+            if (context.damage) {
+              const currentEff = strategy.damageEfficiency[action] || 1.0;
+              strategy.damageEfficiency[action] = (currentEff + context.damage / 10) / 2;
+            }
+          } else {
+            strategy.failedAttempts.push({
+              action: action,
+              context: context,
+              reason: result
+            });
+          }
+          
+          // Keep only recent data
+          if (strategy.successfulCounters.length > 50) {
+            strategy.successfulCounters.shift();
+          }
+          if (strategy.failedAttempts.length > 50) {
+            strategy.failedAttempts.shift();
+          }
+        },
+
+        // Predict player next move
+        predictPlayerMove(context) {
+          const patterns = this.playerPatterns;
+          const accuracy = this.personality.predictionAccuracy;
+          
+          if (Math.random() > accuracy) {
+            return null; // Prediction fails based on accuracy
+          }
+          
+          // Analyze recent patterns
+          const recentAttacks = [];
+          const total = patterns.attackFrequency.punch + patterns.attackFrequency.kick + patterns.attackFrequency.special;
+          
+          if (total > 0) {
+            const punchProb = patterns.attackFrequency.punch / total;
+            const kickProb = patterns.attackFrequency.kick / total;
+            const specialProb = patterns.attackFrequency.special / total;
+            
+            // Consider range preferences
+            let rangeBonus = 0;
+            if (context.distance < MOVEMENT_RANGE_CLOSE) {
+              rangeBonus = patterns.rangePreference.close / Math.max(1, patterns.rangePreference.close + patterns.rangePreference.medium + patterns.rangePreference.far);
+            }
+            
+            // Weighted prediction
+            const predictions = [
+              { move: 'punch', probability: punchProb + rangeBonus * 0.3 },
+              { move: 'kick', probability: kickProb + rangeBonus * 0.2 },
+              { move: 'special', probability: specialProb },
+              { move: 'block', probability: patterns.blockingHabits.reactive / 10 },
+              { move: 'dodge', probability: patterns.dodgeTiming.length / 20 }
+            ];
+            
+            predictions.sort((a, b) => b.probability - a.probability);
+            return predictions[0].move;
+          }
+          
+          return null;
+        },
+
+        // Get optimal strategy for current situation
+        getOptimalStrategy(context) {
+          const personality = this.personality;
+          const strategy = this.strategy;
+          const prediction = this.predictPlayerMove(context);
+          
+          let optimalAction = null;
+          let highestEfficiency = 0;
+          
+          // Analyze possible actions
+          const possibleActions = ['punch', 'kick', 'special', 'block', 'dodge', 'jump'];
+          
+          for (const action of possibleActions) {
+            let efficiency = 0;
+            let risk = 0;
+            
+            // Base efficiency from learned data
+            efficiency = strategy.damageEfficiency[action] || 1.0;
+            
+            // Personality modifiers
+            switch(action) {
+              case 'punch':
+              case 'kick':
+                efficiency *= personality.aggressiveness;
+                risk = 0.3;
+                break;
+              case 'special':
+                efficiency *= personality.aggressiveness * 1.5;
+                risk = 0.5;
+                break;
+              case 'block':
+                efficiency *= personality.defensiveness * 2;
+                risk = 0.1;
+                break;
+              case 'dodge':
+                efficiency *= personality.evasiveness * 2.5;
+                risk = 0.2;
+                break;
+              case 'jump':
+                efficiency *= personality.evasiveness;
+                risk = 0.15;
+                break;
+            }
+            
+            // Counter-attack bonus
+            if (prediction && this.isCounterAction(action, prediction)) {
+              efficiency *= 2.0;
+            }
+            
+            // Range consideration
+            if (this.isActionInRange(action, context.distance)) {
+              efficiency *= 1.5;
+            } else {
+              efficiency *= 0.3;
+            }
+            
+            // Risk tolerance adjustment
+            efficiency *= (1 - risk * (1 - personality.riskTolerance));
+            
+            // Stamina management
+            if (action === 'special' && context.health < 30) {
+              efficiency *= 0.5; // Conserve special when low health
+            }
+            
+            if (efficiency > highestEfficiency) {
+              highestEfficiency = efficiency;
+              optimalAction = action;
+            }
+          }
+          
+          return optimalAction;
+        },
+        
+        // Check if action counters predicted move
+        isCounterAction(action, prediction) {
+          const counters = {
+            'punch': 'kick',
+            'kick': 'punch',
+            'special': 'dodge',
+            'block': 'special',
+            'dodge': 'punch'
+          };
+          return counters[prediction] === action;
+        },
+        
+        // Check if action is effective at current range
+        isActionInRange(action, distance) {
+          const ranges = {
+            'punch': PUNCH_RANGE,
+            'kick': KICK_RANGE,
+            'special': SPECIAL_RANGE,
+            'block': PUNCH_RANGE,
+            'dodge': PUNCH_RANGE * 1.5
+          };
+          return distance <= (ranges[action] || PUNCH_RANGE);
+        },
+
+        // Adapt personality based on performance
+        adaptPersonality() {
+          const winRate = this.learningData.wins / Math.max(1, this.learningData.wins + this.learningData.losses);
+          const efficiency = this.learningData.successfulAttacks / Math.max(1, this.learningData.successfulAttacks + this.learningData.blockedAttacks);
+          
+          if (winRate < 0.3) {
+            // Losing badly - become more aggressive
+            this.personality.aggressiveness = Math.min(0.9, this.personality.aggressiveness + 0.1);
+            this.personality.riskTolerance = Math.min(0.8, this.personality.riskTolerance + 0.1);
+            this.personality.type = "aggressive";
+          } else if (winRate > 0.7) {
+            // Winning easily - become more efficient
+            this.personality.efficiency = Math.min(1.0, this.personality.efficiency + 0.1);
+            this.personality.patience = Math.min(0.9, this.personality.patience + 0.05);
+            this.personality.type = "efficient";
+          } else {
+            // Balanced match - improve adaptability
+            this.personality.adaptability = Math.min(0.9, this.personality.adaptability + 0.05);
+            this.personality.predictionAccuracy = Math.min(0.8, this.personality.predictionAccuracy + 0.03);
+            this.personality.type = "adaptive";
+          }
+          
+          // Record personality evolution
+          this.learningData.personalityEvolution.push({
+            round: this.learningData.roundsPlayed,
+            type: this.personality.type,
+            aggressiveness: this.personality.aggressiveness,
+            defensiveness: this.personality.defensiveness,
+            evasiveness: this.personality.evasiveness
+          });
+        },
+
+        // Reset for new session
+        resetSession() {
+          this.learningData.roundsPlayed = 0;
+          this.learningData.wins = 0;
+          this.learningData.losses = 0;
+          this.learningData.totalDamageDealt = 0;
+          this.learningData.totalDamageTaken = 0;
+          this.learningData.successfulAttacks = 0;
+          this.learningData.blockedAttacks = 0;
+          this.learningData.dodgedAttacks = 0;
+          this.learningData.counterHits = 0;
+          this.strategy.successfulCounters = [];
+          this.strategy.failedAttempts = [];
+        }
+      };
+
+      // Optimized particle creation
+      function createParticle(x, y, vx, vy, size, color, type, life, damage = 0) {
+        let particle;
+        if (particlePool.length > 0) {
+          particle = particlePool.pop();
+          particle.x = x;
+          particle.y = y;
+          particle.vx = vx;
+          particle.vy = vy;
+          particle.size = size;
+          particle.color = color;
+          particle.type = type;
+          particle.life = life;
+          particle.damage = damage;
+        } else {
+          particle = { x, y, vx, vy, size, color, type, life, damage };
+        }
+        
+        if (particles.length < MAX_PARTICLES) {
+          particles.push(particle);
+        }
+      }
+      
+      function createSpark(x, y, vx, vy, color) {
+        let spark;
+        if (sparkPool.length > 0) {
+          spark = sparkPool.pop();
+          spark.x = x;
+          spark.y = y;
+          spark.vx = vx;
+          spark.vy = vy;
+          spark.life = 20;
+          spark.color = color;
+        } else {
+          spark = { x, y, vx, vy, life: 20, color };
+        }
+        
+        if (sparks.length < MAX_SPARKS) {
+          sparks.push(spark);
+        }
+      }
+      const keys = {};
+      const keysPressed = {};
+
+      document.addEventListener("keydown", (e) => {
+        keys[e.key.toLowerCase()] = true;
+        keysPressed[e.key.toLowerCase()] = true;
+        if (e.key === " ") e.preventDefault();
+
+        // Simulation mode toggle
+        if (e.key === "F1") {
+          simulationMode = !simulationMode;
+          if (simulationMode) {
+            console.log("Simulation Mode ON - AI controlling both characters");
+            simulationStats.startTime = Date.now();
+          } else {
+            console.log("Simulation Mode OFF - Player control restored");
+          }
+        }
+        
+        // Speed controls for simulation
+        if (simulationMode) {
+          if (e.key === "F2") {
+            simulationSpeed = Math.min(5, simulationSpeed + 1);
+            console.log(`Simulation Speed: ${simulationSpeed}x`);
+          }
+          if (e.key === "F3") {
+            simulationSpeed = Math.max(1, simulationSpeed - 1);
+            console.log(`Simulation Speed: ${simulationSpeed}x`);
+          }
+        }
+
+        if (
+          gameState === STATES.TITLE &&
+          (e.key === " " || e.key === "Enter")
+        ) {
+          startGame();
+        }
+        if (gameState === STATES.GAME_OVER && e.key === " ") {
+          resetGame();
+        }
+      });
+
+      document.addEventListener("keyup", (e) => {
+        keys[e.key.toLowerCase()] = false;
+      });
+
+      // Fighter Class
+      class Fighter {
+        constructor(x, isPlayer, name, colors) {
+          this.x = x;
+          this.y = GROUND_Y - FIGHTER_HEIGHT; // Position feet on ground line
+          this.width = FIGHTER_WIDTH;
+          this.height = FIGHTER_HEIGHT;
+          this.velocityX = 0;
+          this.velocityY = 0;
+          this.isPlayer = isPlayer;
+          this.name = name;
+          this.colors = colors;
+          this.health = MAX_HEALTH;
+          this.maxHealth = MAX_HEALTH;
+          this.isJumping = false;
+          this.isCrouching = false;
+          this.isAttacking = false;
+          this.isBlocking = false;
+          this.attackType = null;
+          this.attackFrame = 0;
+          this.facingRight = isPlayer;
+          this.attackCooldown = 0;
+          this.specialCooldown = 0;
+          this.hitStun = 0;
+          this.idleOffset = Math.random() * Math.PI * 2;
+          this.walkCycle = 0;
+          this.comboCount = 0;
+          this.comboTimer = 0;
+          this.lastAttackType = null;
+          
+          // Enhanced animation states
+          this.animationTime = 0;
+          this.breathingPhase = 0;
+          this.legSwing = 0;
+          this.armSwing = 0;
+          this.bodyLean = 0;
+          this.headTilt = 0;
+          this.impactShake = 0;
+          this.landingDust = [];
+          this.prevY = this.y;
+          this.wasJumping = false;
+        }
+
+        update(opponent) {
+          // Store previous position for animations
+          this.prevY = this.y;
+          this.wasJumping = this.isJumping;
+          
+          // Update animation time
+          this.animationTime += 0.1;
+          
+          // Face opponent
+          if (!this.isAttacking && this.hitStun <= 0) {
+            this.facingRight = this.x < opponent.x;
+          }
+
+          // Apply gravity - check against ground line position
+          if (this.y < GROUND_Y - FIGHTER_HEIGHT || this.velocityY < 0) {
+            this.velocityY += GRAVITY;
+          }
+
+          // Apply velocity
+          this.x += this.velocityX;
+          this.y += this.velocityY;
+
+          // Ground collision - land on feet at ground line position
+          if (this.y >= GROUND_Y - FIGHTER_HEIGHT) {
+            // Create landing dust effect
+            if (this.wasJumping && this.velocityY > 5) {
+              for (let i = 0; i < 5; i++) {
+                createSpark(
+                  this.x + this.width / 2 + (Math.random() - 0.5) * 30,
+                  GROUND_Y,
+                  (Math.random() - 0.5) * 3,
+                  -Math.random() * 2,
+                  "#cccccc"
+                );
+              }
+            }
+            
+            this.y = GROUND_Y - FIGHTER_HEIGHT;
+            this.velocityY = 0;
+            this.isJumping = false;
+          }
+
+          // Boundary collision
+          if (this.x < 50) this.x = 50;
+          if (this.x > CANVAS_WIDTH - 50 - this.width)
+            this.x = CANVAS_WIDTH - 50 - this.width;
+
+          // Friction
+          this.velocityX *= 0.85;
+
+          // Cooldowns
+          if (this.attackCooldown > 0) this.attackCooldown--;
+          if (this.specialCooldown > 0) this.specialCooldown--;
+          if (this.hitStun > 0) this.hitStun--;
+          if (this.comboTimer > 0) this.comboTimer--;
+
+          // Reset combo if timer expires
+          if (this.comboTimer <= 0) {
+            this.comboCount = 0;
+            this.lastAttackType = null;
+          }
+
+          // Attack animation
+          if (this.isAttacking) {
+            this.attackFrame++;
+            if (this.attackFrame > 20) {
+              this.isAttacking = false;
+              this.attackType = null;
+              this.attackFrame = 0;
+            }
+          }
+
+          // Update animation states
+          this.updateAnimations();
+        }
+        
+        updateAnimations() {
+          // Breathing animation
+          this.breathingPhase = Math.sin(this.animationTime * 0.05 + this.idleOffset) * 2;
+          
+          // Walk cycle
+          if (Math.abs(this.velocityX) > 0.5) {
+            this.walkCycle += 0.3;
+            this.legSwing = Math.sin(this.walkCycle) * 15;
+            this.armSwing = Math.sin(this.walkCycle + Math.PI) * 10;
+            this.bodyLean = Math.sin(this.walkCycle * 2) * 2;
+          } else {
+            this.legSwing *= 0.8;
+            this.armSwing *= 0.8;
+            this.bodyLean *= 0.8;
+          }
+          
+          // Jump animation
+          if (this.isJumping) {
+            this.headTilt = Math.min(10, this.velocityY * 0.5);
+            this.armSwing = -20;
+          } else {
+            this.headTilt *= 0.9;
+          }
+          
+          // Hit stun animation
+          if (this.hitStun > 0) {
+            this.impactShake = Math.sin(this.animationTime * 0.5) * 3;
+          } else {
+            this.impactShake *= 0.8;
+          }
+          
+          // Blocking animation
+          if (this.isBlocking) {
+            this.bodyLean = this.facingRight ? -5 : 5;
+            this.armSwing = -15;
+          }
+        }
+
+        moveLeft() {
+          if (!this.isAttacking && this.hitStun <= 0) {
+            this.velocityX = -FIGHTER_SPEED;
+          }
+        }
+
+        moveRight() {
+          if (!this.isAttacking && this.hitStun <= 0) {
+            this.velocityX = FIGHTER_SPEED;
+          }
+        }
+
+        jump() {
+          if (!this.isJumping && !this.isAttacking && this.hitStun <= 0) {
+            this.velocityY = JUMP_VELOCITY;
+            this.isJumping = true;
+          }
+        }
+
+        crouch(active) {
+          this.isCrouching = active;
+          if (active) {
+            this.height = FIGHTER_HEIGHT - 60;
+            this.y += 60;
+          } else {
+            this.y -= 60;
+            this.height = FIGHTER_HEIGHT;
+          }
+        }
+
+        punch() {
+          if (
+            !this.isAttacking &&
+            this.attackCooldown <= 0 &&
+            this.hitStun <= 0
+          ) {
+            this.isAttacking = true;
+            this.attackType = "punch";
+            this.attackFrame = 0;
+            this.attackCooldown = PUNCH_COOLDOWN;
+            
+            // Combo system
+            if (this.comboTimer > 0 && this.lastAttackType === "kick") {
+              this.comboCount++;
+            } else {
+              this.comboCount = 1;
+            }
+            this.comboTimer = 30;
+            this.lastAttackType = "punch";
+          }
+        }
+
+        kick() {
+          if (
+            !this.isAttacking &&
+            this.attackCooldown <= 0 &&
+            this.hitStun <= 0
+          ) {
+            this.isAttacking = true;
+            this.attackType = "kick";
+            this.attackFrame = 0;
+            this.attackCooldown = KICK_COOLDOWN;
+            
+            // Combo system
+            if (this.comboTimer > 0 && this.lastAttackType === "punch") {
+              this.comboCount++;
+            } else {
+              this.comboCount = 1;
+            }
+            this.comboTimer = 30;
+            this.lastAttackType = "kick";
+          }
+        }
+
+        special() {
+          if (
+            !this.isAttacking &&
+            this.specialCooldown <= 0 &&
+            this.hitStun <= 0
+          ) {
+            this.isAttacking = true;
+            this.attackType = "special";
+            this.attackFrame = 0;
+            this.specialCooldown = SPECIAL_COOLDOWN;
+
+            // Create energy wave
+            const direction = this.facingRight ? 1 : -1;
+            createParticle(
+              this.x + this.width / 2,
+              this.y + 60,
+              direction * 12,
+              0,
+              30,
+              this.colors[0],
+              "energy",
+              60,
+              SPECIAL_DAMAGE
+            );
+          }
+        }
+
+        block(active) {
+          this.isBlocking = active;
+        }
+
+        getHitbox() {
+          const direction = this.facingRight ? 1 : -1;
+          let attackX = this.x + this.width;
+          let attackY = this.y + 20;
+          let attackWidth = 40;
+          let attackHeight = 40;
+
+          if (this.attackType === "punch") {
+            attackWidth = 50;
+            attackHeight = 30;
+            attackY = this.y + 30;
+          } else if (this.attackType === "kick") {
+            attackWidth = 70;
+            attackHeight = 30;
+            attackY = this.y + 80;
+          } else if (this.attackType === "special") {
+            attackWidth = 100;
+            attackHeight = 60;
+            attackY = this.y + 40;
+          }
+
+          if (!this.facingRight) {
+            attackX = this.x - attackWidth;
+          }
+
+          return {
+            x: attackX,
+            y: attackY,
+            width: attackWidth,
+            height: attackHeight,
+          };
+        }
+
+        takeDamage(amount) {
+          if (this.isBlocking) {
+            amount = Math.floor(amount * BLOCK_REDUCTION);
+          }
+          
+          // Combo damage multiplier
+          if (this.comboCount > 1) {
+            amount = Math.floor(amount * (1 + (this.comboCount - 1) * 0.2));
+          }
+          
+          this.health -= amount;
+          this.hitStun = HIT_STUN_DURATION;
+          screenShake = SCREEN_SHAKE_INTENSITY;
+
+          // Create hit sparks
+          for (let i = 0; i < PARTICLE_COUNT; i++) {
+            createSpark(
+              this.x + this.width / 2,
+              this.y + 50 + Math.random() * 60,
+              (Math.random() - 0.5) * 10,
+              (Math.random() - 0.5) * 10,
+              "#ffff00"
+            );
+          }
+
+          if (this.health < 0) this.health = 0;
+        }
+
+        draw() {
+          const idleBob = this.breathingPhase;
+          let drawY = this.y + idleBob;
+          let drawHeight = this.height;
+          let drawX = this.x;
+          
+          // Apply impact shake
+          drawX = this.x + this.impactShake;
+          drawY += this.impactShake;
+
+          ctx.save();
+
+          // Hit flash
+          if (this.hitStun > 0 && this.hitStun % 4 < 2) {
+            ctx.globalAlpha = 0.7;
+          }
+
+          // Enhanced shadow with breathing
+          ctx.fillStyle = "rgba(0,0,0,0.3)";
+          ctx.beginPath();
+          ctx.ellipse(
+            this.x + this.width / 2,
+            GROUND_Y + idleBob * 0.3,
+            40 + Math.abs(this.legSwing) * 0.2,
+            10 + Math.abs(this.legSwing) * 0.1,
+            0,
+            0,
+            Math.PI * 2,
+          );
+          ctx.fill();
+
+          // Body with lean animation
+          const bodyX = this.facingRight ? this.x : this.x + this.width;
+          const flip = this.facingRight ? 1 : -1;
+          const leanOffset = this.bodyLean * flip;
+
+          // Animated legs
+          ctx.fillStyle = this.colors[1];
+          
+          if (this.isAttacking && this.attackType === "kick") {
+            // Kicking leg with animation
+            const kickExtension = Math.sin(this.attackFrame * 0.3) * 20;
+            ctx.fillRect(bodyX - 15 * flip, drawY + 100, (30 + kickExtension) * flip, 70);
+          } else {
+            // Walking/standing legs with swing
+            const legOffset = this.legSwing;
+            
+            // Front leg
+            ctx.save();
+            ctx.translate(bodyX - 25 * flip + legOffset * 0.5, drawY + 140);
+            ctx.rotate(legOffset * 0.02);
+            ctx.fillRect(-10 * flip, -40, 20 * flip, 60 + (this.isJumping ? -20 : 0));
+            ctx.restore();
+            
+            // Back leg
+            ctx.save();
+            ctx.translate(bodyX + 5 * flip - legOffset * 0.5, drawY + 140);
+            ctx.rotate(-legOffset * 0.02);
+            ctx.fillRect(-10 * flip, -40 + legOffset, 20 * flip, 60 - legOffset + (this.isJumping ? -20 : 0));
+            ctx.restore();
+          }
+
+          // Animated torso
+          ctx.fillStyle = this.colors[0];
+          ctx.save();
+          ctx.translate(bodyX - 30 * flip + leanOffset, drawY + 30);
+          ctx.rotate(leanOffset * 0.01);
+          ctx.fillRect(0, 0, 60 * flip, 75);
+          ctx.restore();
+
+          // Animated head with tilt
+          ctx.fillStyle = "#ffdbac";
+          ctx.save();
+          ctx.translate(bodyX - 20 * flip + leanOffset * 0.5, drawY + this.headTilt);
+          ctx.rotate(this.headTilt * 0.01);
+          ctx.fillRect(0, 0, 40 * flip, 35);
+          ctx.restore();
+
+          // Animated hair/headband
+          ctx.fillStyle = this.colors[1];
+          ctx.save();
+          ctx.translate(bodyX - 22 * flip + leanOffset * 0.5, drawY + 2 + this.headTilt * 0.3);
+          ctx.rotate(this.headTilt * 0.005);
+          ctx.fillRect(0, 0, 44 * flip, 10);
+          ctx.restore();
+
+          // Animated eyes
+          ctx.fillStyle = "#000";
+          const eyeOffset = this.facingRight ? 5 : -15;
+          const eyeBlink = Math.sin(this.animationTime * 0.1 + this.idleOffset) > 0.95 ? 0 : 5;
+          
+          ctx.fillRect(bodyX + eyeOffset * flip, drawY + 12, 5 * flip, eyeBlink);
+          ctx.fillRect(bodyX + (eyeOffset + 8) * flip, drawY + 12, 5 * flip, eyeBlink);
+
+          // Animated arms
+          ctx.fillStyle = "#ffdbac";
+          
+          if (this.isAttacking && this.attackType === "punch") {
+            // Punching arm with extension animation
+            const punchExtension = Math.sin(this.attackFrame * 0.4) * 30;
+            ctx.save();
+            ctx.translate(bodyX - 10 * flip, drawY + 50);
+            ctx.rotate((punchExtension * 0.02) * flip);
+            ctx.fillRect(0, 0, (70 + punchExtension) * flip, 20);
+            ctx.restore();
+          } else if (this.isBlocking) {
+            // Blocking stance with animated arms
+            ctx.save();
+            ctx.translate(bodyX - 35 * flip + leanOffset, drawY + 35);
+            ctx.rotate((-15 + this.armSwing) * 0.02 * flip);
+            ctx.fillRect(0, 0, 25 * flip, 50);
+            ctx.restore();
+            
+            ctx.save();
+            ctx.translate(bodyX + 10 * flip + leanOffset, drawY + 35);
+            ctx.rotate((-15 + this.armSwing) * 0.02 * flip);
+            ctx.fillRect(0, 0, 25 * flip, 50);
+            ctx.restore();
+          } else {
+            // Idle arms with swing animation
+            const armSwingOffset = this.armSwing;
+            
+            // Front arm
+            ctx.save();
+            ctx.translate(bodyX - 40 * flip + armSwingOffset * 0.3, drawY + 40);
+            ctx.rotate(armSwingOffset * 0.03 * flip);
+            ctx.fillRect(0, 0, 25 * flip, 55);
+            ctx.restore();
+            
+            // Back arm
+            ctx.save();
+            ctx.translate(bodyX + 15 * flip - armSwingOffset * 0.3, drawY + 40);
+            ctx.rotate(-armSwingOffset * 0.03 * flip);
+            ctx.fillRect(0, 0, 25 * flip, 55);
+            ctx.restore();
+          }
+
+          // Enhanced attack effects
+          if (this.isAttacking && this.attackFrame > 5 && this.attackFrame < 15) {
+            const effectIntensity = Math.sin((this.attackFrame - 5) * 0.2);
+            ctx.fillStyle = this.colors[1];
+            ctx.globalAlpha = 0.8 + effectIntensity * 0.2;
+            
+            if (this.attackType === "punch") {
+              // Punch trail effect
+              for (let i = 0; i < 3; i++) {
+                ctx.globalAlpha = (0.6 - i * 0.2) * effectIntensity;
+                ctx.fillRect(
+                  bodyX + (40 + i * 15) * flip, 
+                  drawY + 42 + i * 2, 
+                  (30 - i * 5) * flip, 
+                  15 - i * 2
+                );
+              }
+            } else if (this.attackType === "kick") {
+              // Kick arc effect
+              ctx.save();
+              ctx.translate(bodyX + 20 * flip, drawY + 90);
+              ctx.rotate(effectIntensity * 0.2 * flip);
+              ctx.fillRect(0, 0, 50 * flip, 20);
+              ctx.restore();
+            }
+            
+            ctx.globalAlpha = 1;
+          }
+          
+          // Combo indicator on character
+          if (this.comboCount > 2) {
+            ctx.fillStyle = "#ff00ff";
+            ctx.globalAlpha = 0.8 + Math.sin(this.animationTime * 0.2) * 0.2;
+            ctx.font = '10px "Press Start 2P"';
+            ctx.textAlign = "center";
+            ctx.fillText(
+              `${this.comboCount}x`,
+              this.x + this.width / 2,
+              this.y - 10 + Math.sin(this.animationTime * 0.3) * 3
+            );
+          }
+          
+          // AI Learning Indicator
+          if (!this.isPlayer && aiMemory.personality.adaptability > 0.3) {
+            const learningLevel = Math.floor(aiMemory.personality.adaptability * 10);
+            const glowIntensity = Math.sin(Date.now() / 200) * 0.3 + 0.7;
+            
+            ctx.globalAlpha = glowIntensity * 0.6;
+            ctx.strokeStyle = learningLevel > 7 ? "#ff0000" : learningLevel > 4 ? "#ffaa00" : "#00ff00";
+            ctx.lineWidth = 2;
+            ctx.strokeRect(
+              this.x - 5,
+              this.y - 5,
+              this.width + 10,
+              this.height + 10
+            );
+            
+            // Learning particles around AI
+            if (Math.random() < aiMemory.personality.adaptability * 0.1) {
+              createParticle(
+                this.x + Math.random() * this.width,
+                this.y + Math.random() * this.height,
+                (Math.random() - 0.5) * 2,
+                -Math.random() * 2,
+                3,
+                learningLevel > 7 ? "#ff0000" : learningLevel > 4 ? "#ffaa00" : "#00ff00",
+                "learning",
+                30
+              );
+            }
+          }
+
+          ctx.restore();
+        }
+      }
+
+      // Create fighters
+      let player = new Fighter(150, true, "Blue Dragon", [
+        "#0066cc",
+        "#00aaff",
+      ]);
+      let ai = new Fighter(750, false, "Red Fury", ["#cc0000", "#ff3333"]);
+
+      // Enhanced Persistent AI Logic
+      function updateAI() {
+        if (gameState !== STATES.FIGHTING || ai.hitStun > 0) return;
+
+        const distance = Math.abs(player.x - ai.x);
+        const random = Math.random();
+        const playerHealthPercent = player.health / MAX_HEALTH;
+        const aiHealthPercent = ai.health / MAX_HEALTH;
+        
+        // Get adaptive personality traits
+        const aggressiveness = aiMemory.personality.aggressiveness;
+        const defensiveness = aiMemory.personality.defensiveness;
+        const adaptability = aiMemory.personality.adaptability;
+        const predictionAccuracy = aiMemory.personality.predictionAccuracy;
+        
+        // Predict player's next move
+        const predictedAction = aiMemory.predictPlayerMove({ distance: distance });
+        
+        // Adaptive movement strategy based on learned patterns
+        const playerPrefersClose = aiMemory.playerPatterns.preferredRange.close > 
+                                 aiMemory.playerPatterns.preferredRange.far;
+        
+        if (distance > MOVEMENT_RANGE_FAR) {
+          // Close distance when far
+          if (random < 0.7 + adaptability * 0.2) {
+            ai.moveLeft();
+          }
+        } else if (distance < MOVEMENT_RANGE_CLOSE) {
+          // Maintain optimal range, counter player preferences
+          if (playerPrefersClose && random < 0.6) {
+            // Keep distance if player likes close range
+            ai.moveRight();
+          } else if (random < 0.4) {
+            ai.moveRight();
+          }
+        }
+
+        // Strategic jumping
+        if (random < 0.02 + adaptability * 0.01 && !ai.isJumping) {
+          ai.jump();
+          aiMemory.learningData.jumpCounter++;
+        }
+
+        // Predictive blocking
+        if (predictedAction && random < predictionAccuracy) {
+          // Counter predicted attack
+          if (predictedAction === 'punch' || predictedAction === 'kick') {
+            ai.block(true);
+            setTimeout(() => ai.block(false), 200);
+            aiMemory.learningData.blockCounter++;
+          }
+        } else if (player.isAttacking && distance < PUNCH_RANGE) {
+          // Reactive blocking
+          if (random < defensiveness + adaptability * 0.1) {
+            ai.block(true);
+            setTimeout(() => ai.block(false), 300);
+            aiMemory.learningData.blockCounter++;
+          }
+        } else if (random < defensiveness) {
+          // Random blocking
+          ai.block(true);
+          setTimeout(() => ai.block(false), 200);
+        }
+
+        // Adaptive attack decisions
+        if (distance < PUNCH_RANGE && !ai.isAttacking && ai.attackCooldown <= 0) {
+          const attackRoll = Math.random();
+          const baseAggressiveness = aggressiveness;
+          
+          // Counter player's preferred attacks
+          if (predictedAction === 'punch' && random < adaptability) {
+            // Use kick to counter punch
+            ai.kick();
+            aiMemory.learningData.kickCounter++;
+          } else if (predictedAction === 'kick' && random < adaptability) {
+            // Use punch to counter kick
+            ai.punch();
+            aiMemory.learningData.punchCounter++;
+          } else if (predictedAction === 'special' && random < adaptability * 0.5) {
+            // Try to dodge or counter special
+            if (distance > 100) {
+              ai.moveRight();
+            } else {
+              ai.block(true);
+              setTimeout(() => ai.block(false), 100);
+            }
+          } else {
+            // Normal attack patterns
+            if (distance > 100 && ai.specialCooldown <= 0 && attackRoll < 0.05 * (1 + aggressiveness)) {
+              ai.special();
+              aiMemory.learningData.specialCounter++;
+            }
+            // Kick for medium range
+            else if (distance > 80 && attackRoll < baseAggressiveness * 0.3) {
+              ai.kick();
+              aiMemory.learningData.kickCounter++;
+            }
+            // Punch for close range
+            else if (attackRoll < baseAggressiveness * 0.4) {
+              ai.punch();
+              aiMemory.learningData.punchCounter++;
+            }
+          }
+        }
+        
+        // Enhanced combo attempts based on learning
+        if (ai.comboTimer > 0 && !ai.isAttacking && ai.attackCooldown <= 0) {
+          const comboChance = 0.6 + adaptability * 0.2;
+          
+          if (ai.lastAttackType === "punch" && Math.random() < comboChance) {
+            ai.kick();
+          } else if (ai.lastAttackType === "kick" && Math.random() < comboChance) {
+            ai.punch();
+          }
+        }
+        
+        // Update AI learning stats
+        if (ai.isAttacking) {
+          aiMemory.learningData.successfulAttacks++;
+        }
+      }
+
+      // AI Control for Player Character (Simulation Mode)
+      function updatePlayerAI() {
+        if (!simulationMode || gameState !== STATES.FIGHTING || player.hitStun > 0) return;
+
+        const distance = Math.abs(player.x - ai.x);
+        const random = Math.random();
+        const aiHealthPercent = ai.health / MAX_HEALTH;
+        const playerHealthPercent = player.health / MAX_HEALTH;
+        
+        // Use a different personality for player AI
+        const aggressiveness = 0.6; // Slightly more aggressive
+        const defensiveness = 0.2;
+        
+        // Movement strategy
+        if (distance > MOVEMENT_RANGE_FAR + 50) {
+          if (random < 0.8) {
+            player.moveLeft();
+          }
+        } else if (distance < MOVEMENT_RANGE_CLOSE - 20) {
+          if (random < 0.3) {
+            player.moveRight();
+          }
+        }
+
+        // Jump occasionally
+        if (random < 0.03 && !player.isJumping) {
+          player.jump();
+        }
+
+        // Blocking decision
+        if (ai.isAttacking && distance < PUNCH_RANGE) {
+          if (random < 0.4) {
+            player.block(true);
+            setTimeout(() => player.block(false), 250);
+          }
+        } else if (random < defensiveness) {
+          player.block(true);
+          setTimeout(() => player.block(false), 150);
+        }
+
+        // Attack decisions
+        if (distance < PUNCH_RANGE && !player.isAttacking && player.attackCooldown <= 0) {
+          const attackRoll = Math.random();
+          
+          if (distance > 100 && player.specialCooldown <= 0 && attackRoll < 0.08) {
+            player.special();
+          }
+          else if (distance > 80 && attackRoll < aggressiveness * 0.4) {
+            player.kick();
+          }
+          else if (attackRoll < aggressiveness * 0.5) {
+            player.punch();
+          }
+        }
+        
+        // Combo attempts
+        if (player.comboTimer > 0 && !player.isAttacking && player.attackCooldown <= 0) {
+          if (player.lastAttackType === "punch" && Math.random() < 0.7) {
+            player.kick();
+          } else if (player.lastAttackType === "kick" && Math.random() < 0.7) {
+            player.punch();
+          }
+        }
+      }
+
+      // Collision detection
+      function checkCollision(rect1, rect2) {
+        return (
+          rect1.x < rect2.x + rect2.width &&
+          rect1.x + rect1.width > rect2.x &&
+          rect1.y < rect2.y + rect2.height &&
+          rect1.y + rect1.height > rect2.y
+        );
+      }
+
+      // Check attacks with AI learning
+      function checkAttacks() {
+        // Player attacks
+        if (player.isAttacking && player.attackFrame === 10) {
+          const hitbox = player.getHitbox();
+          const aiBox = {
+            x: ai.x,
+            y: ai.y,
+            width: ai.width,
+            height: ai.height,
+          };
+
+          if (checkCollision(hitbox, aiBox)) {
+            let damage =
+              player.attackType === "punch"
+                ? PUNCH_DAMAGE
+                : player.attackType === "kick"
+                  ? KICK_DAMAGE
+                  : SPECIAL_DAMAGE;
+            ai.takeDamage(damage);
+            aiMemory.learningData.damageTaken += damage;
+            
+            // Track if AI successfully blocked
+            if (ai.isBlocking) {
+              aiMemory.learningData.successfulBlocks++;
+            }
+          }
+        }
+
+        // AI attacks
+        if (ai.isAttacking && ai.attackFrame === 10) {
+          const hitbox = ai.getHitbox();
+          const playerBox = {
+            x: player.x,
+            y: player.y,
+            width: player.width,
+            height: player.height,
+          };
+
+          if (checkCollision(hitbox, playerBox)) {
+            let damage =
+              ai.attackType === "punch" ? PUNCH_DAMAGE : ai.attackType === "kick" ? KICK_DAMAGE : SPECIAL_DAMAGE;
+            player.takeDamage(damage);
+            aiMemory.learningData.damageDealt += damage;
+          }
+        }
+
+        // Energy wave attacks
+        particles.forEach((p, index) => {
+          if (p.type === "energy") {
+            const target = p.vx > 0 ? ai : player;
+            const targetBox = {
+              x: target.x,
+              y: target.y,
+              width: target.width,
+              height: target.height,
+            };
+
+            if (
+              checkCollision(
+                {
+                  x: p.x - p.size / 2,
+                  y: p.y - p.size / 2,
+                  width: p.size,
+                  height: p.size,
+                },
+                targetBox,
+              )
+            ) {
+              target.takeDamage(p.damage);
+              if (target === ai) {
+                aiMemory.learningData.damageTaken += p.damage;
+              } else {
+                aiMemory.learningData.damageDealt += p.damage;
+              }
+              p.life = 0;
+            }
+          }
+        });
+      }
+
+      // Draw background
+      function drawBackground() {
+        // Sky gradient
+        const gradient = ctx.createLinearGradient(0, 0, 0, CANVAS_HEIGHT);
+        gradient.addColorStop(0, "#1a0a0a");
+        gradient.addColorStop(0.5, "#2d1515");
+        gradient.addColorStop(1, "#1a0a0a");
+        ctx.fillStyle = gradient;
+        ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+
+        // Moon
+        ctx.fillStyle = "#ffffcc";
+        ctx.beginPath();
+        ctx.arc(800, 80, 40, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "#1a0a0a";
+        ctx.beginPath();
+        ctx.arc(810, 75, 35, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Mountains (background)
+        ctx.fillStyle = "#2a1a1a";
+        ctx.beginPath();
+        ctx.moveTo(0, 350);
+        ctx.lineTo(150, 250);
+        ctx.lineTo(300, 320);
+        ctx.lineTo(450, 220);
+        ctx.lineTo(600, 300);
+        ctx.lineTo(750, 230);
+        ctx.lineTo(900, 280);
+        ctx.lineTo(1024, 250);
+        ctx.lineTo(1024, 400);
+        ctx.lineTo(0, 400);
+        ctx.fill();
+
+        // Pillars
+        ctx.fillStyle = "#3d2828";
+        ctx.fillRect(20, 200, 60, 300);
+        ctx.fillRect(940, 200, 60, 300);
+
+        // Pillar details
+        ctx.fillStyle = "#4a3333";
+        ctx.fillRect(25, 200, 20, 300);
+        ctx.fillRect(945, 200, 20, 300);
+
+        // Ground
+        ctx.fillStyle = "#4a3728";
+        ctx.fillRect(0, GROUND_Y + 10, CANVAS_WIDTH, 100);
+
+        // Ground line
+        ctx.fillStyle = "#5c4433";
+        ctx.fillRect(0, GROUND_Y + 10, CANVAS_WIDTH, 15);
+
+        // Torch flames
+        drawTorch(100, 280);
+        drawTorch(900, 280);
+      }
+
+      function drawTorch(x, y) {
+        // Torch holder
+        ctx.fillStyle = "#5c4433";
+        ctx.fillRect(x - 5, y + 40, 10, 40);
+
+        // Flame
+        const flicker = Math.sin(Date.now() / 50) * 5;
+        ctx.fillStyle = "#ff6600";
+        ctx.beginPath();
+        ctx.moveTo(x, y + 40);
+        ctx.lineTo(x - 15, y + 40);
+        ctx.lineTo(x - 5 + flicker, y + 10);
+        ctx.lineTo(x + 5 + flicker, y + 10);
+        ctx.lineTo(x + 15, y + 40);
+        ctx.fill();
+
+        ctx.fillStyle = "#ffff00";
+        ctx.beginPath();
+        ctx.moveTo(x, y + 40);
+        ctx.lineTo(x - 8, y + 40);
+        ctx.lineTo(x - 2 + flicker * 0.5, y + 20);
+        ctx.lineTo(x + 2 + flicker * 0.5, y + 20);
+        ctx.lineTo(x + 8, y + 40);
+        ctx.fill();
+
+        // Glow
+        ctx.fillStyle = "rgba(255, 150, 50, 0.2)";
+        ctx.beginPath();
+        ctx.arc(x, y + 30, 50, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Enhanced HUD with AI learning indicators
+      function drawHUD() {
+        // Health bar background
+        ctx.fillStyle = "#333";
+        ctx.fillRect(50, 30, 400, 35);
+        ctx.fillRect(574, 30, 400, 35);
+
+        // Health bar border
+        ctx.strokeStyle = "#ffd700";
+        ctx.lineWidth = 3;
+        ctx.strokeRect(50, 30, 400, 35);
+        ctx.strokeRect(574, 30, 400, 35);
+
+        // Health bars
+        const playerHealth = player.health / MAX_HEALTH;
+        const aiHealth = ai.health / MAX_HEALTH;
+
+        // Player health (green to red gradient based on health)
+        const playerGradient = ctx.createLinearGradient(52, 0, 448, 0);
+        if (playerHealth > 0.5) {
+          playerGradient.addColorStop(0, "#00ff88");
+          playerGradient.addColorStop(1, "#00cc66");
+        } else if (playerHealth > 0.25) {
+          playerGradient.addColorStop(0, "#ffff00");
+          playerGradient.addColorStop(1, "#ff8800");
+        } else {
+          playerGradient.addColorStop(0, "#ff4444");
+          playerGradient.addColorStop(1, "#cc0000");
+        }
+        ctx.fillStyle = playerGradient;
+        ctx.fillRect(52, 32, 396 * playerHealth, 31);
+
+        // AI health
+        const aiGradient = ctx.createLinearGradient(576, 0, 972, 0);
+        if (aiHealth > 0.5) {
+          aiGradient.addColorStop(0, "#00ff88");
+          aiGradient.addColorStop(1, "#00cc66");
+        } else if (aiHealth > 0.25) {
+          aiGradient.addColorStop(0, "#ffff00");
+          aiGradient.addColorStop(1, "#ff8800");
+        } else {
+          aiGradient.addColorStop(0, "#ff4444");
+          aiGradient.addColorStop(1, "#cc0000");
+        }
+        ctx.fillStyle = aiGradient;
+        ctx.fillRect(576, 32, 396 * aiHealth, 31);
+
+        // Names
+        ctx.fillStyle = "#ffd700";
+        ctx.font = '14px "Press Start 2P"';
+        ctx.textAlign = "left";
+        ctx.fillText("BLUE DRAGON", 55, 85);
+        ctx.textAlign = "right";
+        ctx.fillText("RED FURY", 969, 85);
+
+        // Timer
+        ctx.textAlign = "center";
+        ctx.fillStyle = timer > 10 ? "#ffd700" : "#ff4444";
+        ctx.font = '32px "Press Start 2P"';
+        ctx.fillText(timer.toString().padStart(2, "0"), CANVAS_WIDTH / 2, 60);
+
+        // Round indicator
+        ctx.fillStyle = "#ffd700";
+        ctx.font = '12px "Press Start 2P"';
+        ctx.fillText(`ROUND ${roundNumber}`, CANVAS_WIDTH / 2, 90);
+
+        // VS
+        ctx.font = '16px "Press Start 2P"';
+        ctx.fillStyle = "#ff0000";
+        ctx.fillText("VS", CANVAS_WIDTH / 2, 55);
+
+        // Special cooldown indicator
+        ctx.fillStyle = player.specialCooldown <= 0 ? "#00ff00" : "#666666";
+        ctx.fillRect(50, 95, 100, 10);
+        if (player.specialCooldown <= 0) {
+          ctx.fillStyle = "#00ff00";
+          ctx.fillRect(50, 95, 100, 10);
+        }
+        ctx.fillStyle = "#888";
+        ctx.font = '8px "Press Start 2P"';
+        ctx.textAlign = "left";
+        ctx.fillText("SPECIAL", 50, 118);
+        
+        // Combo indicator
+        if (player.comboCount > 1) {
+          ctx.fillStyle = "#ff00ff";
+          ctx.font = '16px "Press Start 2P"';
+          ctx.textAlign = "center";
+          ctx.fillText(`${player.comboCount}x COMBO!`, CANVAS_WIDTH / 2, 120);
+        }
+        
+        // AI Learning Indicator
+        const learningLevel = Math.floor(aiMemory.personality.adaptability * 10);
+        const learningColor = learningLevel > 7 ? "#ff0000" : learningLevel > 4 ? "#ffaa00" : "#00ff00";
+        
+        ctx.fillStyle = learningColor;
+        ctx.font = '8px "Press Start 2P"';
+        ctx.textAlign = "right";
+        ctx.fillText(`AI LV.${learningLevel}`, 970, 118);
+        
+        // AI Prediction Indicator (when active)
+        const predictedAction = aiMemory.predictPlayerMove();
+        if (predictedAction && Math.random() < aiMemory.personality.predictionAccuracy) {
+          ctx.fillStyle = "#00ffff";
+          ctx.font = '6px "Press Start 2P"';
+          ctx.textAlign = "right";
+          ctx.fillText(`PREDICT: ${predictedAction.toUpperCase()}`, 970, 130);
+        }
+        
+        // Win Rate Display
+        if (aiMemory.learningData.roundsPlayed > 0) {
+          const winRate = (aiMemory.learningData.wins / aiMemory.learningData.roundsPlayed * 100).toFixed(0);
+          ctx.fillStyle = "#888";
+          ctx.font = '6px "Press Start 2P"';
+          ctx.fillText(`WR: ${winRate}%`, 970, 142);
+        }
+      }
+
+      // Draw particles
+      function drawParticles() {
+        particles.forEach((p) => {
+          if (p.type === "energy") {
+            ctx.fillStyle = p.color;
+            ctx.globalAlpha = p.life / 60;
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, p.size / 2, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Inner glow
+            ctx.fillStyle = "#ffffff";
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, p.size / 4, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.globalAlpha = 1;
+        });
+
+        sparks.forEach((s) => {
+          ctx.fillStyle = s.color;
+          ctx.globalAlpha = s.life / 20;
+          ctx.fillRect(s.x, s.y, 4, 4);
+        });
+        ctx.globalAlpha = 1;
+      }
+
+      // Draw title screen
+      function drawTitleScreen() {
+        drawBackground();
+
+        // Title
+        ctx.fillStyle = "#ffd700";
+        ctx.font = '48px "Press Start 2P"';
+        ctx.textAlign = "center";
+        ctx.fillText("KING OF", CANVAS_WIDTH / 2, 180);
+        ctx.fillText("FIGHTING", CANVAS_WIDTH / 2, 240);
+
+        // Subtitle
+        ctx.fillStyle = "#ff6600";
+        ctx.font = '16px "Press Start 2P"';
+        ctx.fillText("FIGHT TO THE DEATH", CANVAS_WIDTH / 2, 300);
+
+        // Start prompt (blinking)
+        if (Math.floor(Date.now() / 500) % 2 === 0) {
+          ctx.fillStyle = "#ffffff";
+          ctx.font = '16px "Press Start 2P"';
+          ctx.fillText("PRESS SPACE TO START", CANVAS_WIDTH / 2, 400);
+        }
+
+        // Characters preview
+        ctx.save();
+        ctx.translate(CANVAS_WIDTH / 2 - 100, 350);
+        player.facingRight = true;
+        player.draw();
+        ctx.restore();
+
+        ctx.save();
+        ctx.translate(CANVAS_WIDTH / 2 + 20, 350);
+        ai.facingRight = false;
+        ai.draw();
+        ctx.restore();
+
+        ctx.fillStyle = "#888";
+        ctx.font = '10px "Press Start 2P"';
+        ctx.fillText("BLUE DRAGON", CANVAS_WIDTH / 2 - 80, 530);
+        ctx.fillText("RED FURY", CANVAS_WIDTH / 2 + 50, 530);
+      }
+
+      // Draw round end
+      function drawRoundEnd() {
+        ctx.fillStyle = "rgba(0, 0, 0, 0.7)";
+        ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+
+        ctx.fillStyle = roundWinner === "player" ? "#00ff00" : "#ff0000";
+        ctx.font = '36px "Press Start 2P"';
+        ctx.textAlign = "center";
+
+        if (roundWinner === "player") {
+          ctx.fillText("YOU WIN!", CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2 - 20);
+        } else if (roundWinner === "ai") {
+          ctx.fillText("YOU LOSE!", CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2 - 20);
+        } else {
+          ctx.fillStyle = "#ffd700";
+          ctx.fillText("TIME'S UP!", CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2 - 20);
+        }
+
+        ctx.fillStyle = "#ffffff";
+        ctx.font = '14px "Press Start 2P"';
+        ctx.fillText(
+          `ROUND ${roundNumber} COMPLETE`,
+          CANVAS_WIDTH / 2,
+          CANVAS_HEIGHT / 2 + 30,
+        );
+      }
+
+      // Draw game over
+      function drawGameOver() {
+        ctx.fillStyle = "rgba(0, 0, 0, 0.8)";
+        ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+
+        const playerWon = playerWins > aiWins;
+
+        ctx.fillStyle = playerWon ? "#ffd700" : "#ff0000";
+        ctx.font = '48px "Press Start 2P"';
+        ctx.textAlign = "center";
+
+        if (playerWon) {
+          ctx.fillText("YOU WIN!", CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2 - 40);
+          ctx.fillStyle = "#ffd700";
+          ctx.font = '24px "Press Start 2P"';
+          ctx.fillText(
+            "KING OF FIGHTING",
+            CANVAS_WIDTH / 2,
+            CANVAS_HEIGHT / 2 + 20,
+          );
+        } else {
+          ctx.fillText("GAME OVER", CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2 - 40);
+          ctx.fillStyle = "#ff0000";
+          ctx.font = '24px "Press Start 2P"';
+          ctx.fillText(
+            "RED FURY WINS",
+            CANVAS_WIDTH / 2,
+            CANVAS_HEIGHT / 2 + 20,
+          );
+        }
+
+        // Score
+        ctx.fillStyle = "#ffffff";
+        ctx.font = '16px "Press Start 2P"';
+        ctx.fillText(
+          `SCORE: ${playerWins} - ${aiWins}`,
+          CANVAS_WIDTH / 2,
+          CANVAS_HEIGHT / 2 + 80,
+        );
+
+        if (Math.floor(Date.now() / 500) % 2 === 0) {
+          ctx.fillStyle = "#ffd700";
+          ctx.font = '14px "Press Start 2P"';
+          ctx.fillText(
+            "PRESS SPACE TO RESTART",
+            CANVAS_WIDTH / 2,
+            CANVAS_HEIGHT / 2 + 140,
+          );
+        }
+      }
+
+      // Game functions with AI learning integration and simulation mode
+      function startGame() {
+        gameState = STATES.FIGHTING;
+        player = new Fighter(150, true, "Blue Dragon", ["#0066cc", "#00aaff"]);
+        ai = new Fighter(750, false, "Red Fury", ["#cc0000", "#ff3333"]);
+        roundNumber = 1;
+        playerWins = 0;
+        aiWins = 0;
+        
+        // Reset AI memory for new session (only if not in simulation mode)
+        if (!simulationMode) {
+          aiMemory.resetSession();
+        }
+        
+        startRound();
+      }
+
+      function startRound() {
+        timer = 60;
+        player.health = MAX_HEALTH;
+        ai.health = MAX_HEALTH;
+        player.x = 150;
+        ai.x = 750;
+        roundWinner = null;
+        
+        // Reset combo states
+        player.comboCount = 0;
+        player.comboTimer = 0;
+        player.lastAttackType = null;
+        ai.comboCount = 0;
+        ai.comboTimer = 0;
+        ai.lastAttackType = null;
+
+        if (timerInterval) clearInterval(timerInterval);
+        
+        // Accelerated timer in simulation mode
+        const timerSpeed = simulationMode ? 1000 / simulationSpeed : 1000;
+        
+        timerInterval = setInterval(() => {
+          if (gameState === STATES.FIGHTING) {
+            timer--;
+            if (timer <= 0) {
+              endRound();
+            }
+          }
+        }, timerSpeed);
+      }
+
+      function endRound() {
+        clearInterval(timerInterval);
+        
+        // Update AI learning data
+        aiMemory.learningData.roundsPlayed++;
+        aiMemory.learningData.averageComboLength = 
+          (aiMemory.learningData.averageComboLength + player.comboCount) / 2;
+
+        if (player.health > ai.health) {
+          roundWinner = "player";
+          playerWins++;
+          aiMemory.learningData.losses++;
+          
+          // Update simulation stats
+          if (simulationMode) {
+            simulationStats.playerWins++;
+          }
+        } else if (ai.health > player.health) {
+          roundWinner = "ai";
+          aiWins++;
+          aiMemory.learningData.wins++;
+          
+          // Update simulation stats
+          if (simulationMode) {
+            simulationStats.aiWins++;
+          }
+        } else {
+          roundWinner = "draw";
+        }
+        
+        // Accelerated learning in simulation mode
+        if (simulationMode) {
+          aiMemory.personality.adaptability = Math.min(0.9, aiMemory.personality.adaptability + 0.05);
+          aiMemory.personality.predictionAccuracy = Math.min(0.8, aiMemory.personality.predictionAccuracy + 0.03);
+        }
+        
+        // Adapt AI personality based on performance
+        aiMemory.adaptPersonality();
+
+        gameState = STATES.ROUND_END;
+
+        const roundDelay = simulationMode ? 500 / simulationSpeed : 2000;
+        
+        setTimeout(() => {
+          if (playerWins >= 2 || aiWins >= 2) {
+            gameState = STATES.GAME_OVER;
+            
+            // Update simulation stats
+            if (simulationMode) {
+              simulationStats.totalMatches++;
+            }
+            
+            // Auto-restart in simulation mode
+            if (simulationMode && autoRestart) {
+              setTimeout(() => {
+                resetGame();
+                startGame();
+              }, roundDelay);
+            }
+          } else {
+            roundNumber++;
+            player.x = 150;
+            ai.x = 750;
+            gameState = STATES.FIGHTING;
+            startRound();
+          }
+        }, roundDelay);
+      }
+
+      function resetGame() {
+        gameState = STATES.TITLE;
+        playerWins = 0;
+        aiWins = 0;
+        roundNumber = 1;
+      }
+
+      // Handle player input
+      function handleInput() {
+        // Movement
+        if (keys['a'] || keys['arrowleft']) {
+          player.moveLeft();
+        }
+        if (keys['d'] || keys['arrowright']) {
+          player.moveRight();
+        }
+        
+        // Jump
+        if ((keys['w'] || keys['arrowup']) && !player.isJumping) {
+          player.jump();
+        }
+        
+        // Crouch
+        if (keys['s'] || keys['arrowdown']) {
+          player.crouch(true);
+        } else {
+          player.crouch(false);
+        }
+        
+        // Blocking - hold space to block
+        if (keys[' ']) {
+          player.block(true);
+        } else {
+          player.block(false);
+        }
+        
+        // Attacks - check if key was just pressed (not held)
+        if (keysPressed['j']) {
+          player.punch();
+          keysPressed['j'] = false; // Reset so it doesn't spam
+        }
+        if (keysPressed['k']) {
+          player.kick();
+          keysPressed['k'] = false; // Reset so it doesn't spam
+        }
+        if (keysPressed['l']) {
+          player.special();
+          keysPressed['l'] = false; // Reset so it doesn't spam
+        }
+      }
+
+      // Main game loop with simulation mode support
+      function gameLoop() {
+        // Apply screen shake
+        ctx.save();
+        if (screenShake > 0) {
+          ctx.translate(
+            Math.random() * screenShake - screenShake / 2,
+            Math.random() * screenShake - screenShake / 2,
+          );
+          screenShake--;
+        }
+
+        // Clear canvas
+        ctx.clearRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+
+        if (gameState === STATES.TITLE) {
+          drawTitleScreen();
+        } else {
+          drawBackground();
+
+          if (gameState === STATES.FIGHTING) {
+            // Handle input or AI control
+            if (simulationMode) {
+              updatePlayerAI();
+            } else {
+              handleInput();
+            }
+            
+            updateAI();
+            player.update(ai);
+            ai.update(player);
+            checkAttacks();
+
+            // Check for KO
+            if (player.health <= 0 || ai.health <= 0) {
+              endRound();
+            }
+          }
+
+          updateParticles();
+
+          // Draw fighters
+          player.draw();
+          ai.draw();
+
+          drawParticles();
+          drawHUD();
+          
+          // Draw simulation mode overlay
+          if (simulationMode) {
+            drawSimulationOverlay();
+          }
+
+          if (gameState === STATES.ROUND_END) {
+            drawRoundEnd();
+          } else if (gameState === STATES.GAME_OVER) {
+            drawGameOver();
+          }
+        }
+
+        ctx.restore();
+        
+        // Speed up game loop in simulation mode
+        if (simulationMode && simulationSpeed > 1) {
+          for (let i = 0; i < simulationSpeed - 1; i++) {
+            // Run extra frames for faster simulation
+            if (gameState === STATES.FIGHTING) {
+              updatePlayerAI();
+              updateAI();
+              player.update(ai);
+              ai.update(player);
+              checkAttacks();
+              updateParticles();
+            }
+          }
+        }
+        
+        requestAnimationFrame(gameLoop);
+      }
+
+      // Draw simulation mode overlay
+      function drawSimulationOverlay() {
+        // Semi-transparent overlay
+        ctx.fillStyle = "rgba(0, 0, 0, 0.7)";
+        ctx.fillRect(0, 0, CANVAS_WIDTH, 60);
+        
+        // Simulation mode text
+        ctx.fillStyle = "#00ff00";
+        ctx.font = '16px "Press Start 2P"';
+        ctx.textAlign = "left";
+        ctx.fillText("SIMULATION MODE", 20, 25);
+        
+        // Speed indicator
+        ctx.fillStyle = "#ffff00";
+        ctx.font = '12px "Press Start 2P"';
+        ctx.fillText(`Speed: ${simulationSpeed}x`, 20, 45);
+        
+        // Stats
+        const elapsedTime = Math.floor((Date.now() - simulationStats.startTime) / 1000);
+        const minutes = Math.floor(elapsedTime / 60);
+        const seconds = elapsedTime % 60;
+        
+        ctx.fillStyle = "#00ffff";
+        ctx.font = '10px "Press Start 2P"';
+        ctx.textAlign = "right";
+        ctx.fillText(`Time: ${minutes}:${seconds.toString().padStart(2, '0')}`, CANVAS_WIDTH - 20, 25);
+        ctx.fillText(`Matches: ${simulationStats.totalMatches}`, CANVAS_WIDTH - 20, 40);
+        ctx.fillText(`AI Wins: ${simulationStats.aiWins} | P1 Wins: ${simulationStats.playerWins}`, CANVAS_WIDTH - 20, 55);
+        
+        // Learning acceleration indicator
+        ctx.fillStyle = "#ff00ff";
+        ctx.font = '8px "Press Start 2P"';
+        ctx.textAlign = "center";
+        ctx.fillText("LEARNING ACCELERATED", CANVAS_WIDTH / 2, 50);
+        
+        // Controls reminder
+        ctx.fillStyle = "#888";
+        ctx.font = '6px "Press Start 2P"';
+        ctx.textAlign = "center";
+        ctx.fillText("F1: Toggle | F2/F3: Speed | Space: Manual Restart", CANVAS_WIDTH / 2, 55);
+      }
+
+      // Start game
+      console.log("Game starting...");
+      console.log("Canvas:", canvas);
+      console.log("Context:", ctx);
+      console.log("Player:", player);
+      console.log("AI:", ai);
+      console.log("Game State:", gameState);
+      gameLoop();
+    </script>
+  </body>
+</html>
